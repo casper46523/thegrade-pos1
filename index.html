@@ -928,6 +928,46 @@
     }
 
     // ==========================================
+    // 📩 디스코드 DM 영수증 발송
+    // ==========================================
+    async function sendReceiptDM(orderPayload) {
+        const targetId = String(orderPayload.discordId || "").trim();
+        if (!targetId) {
+            return { ok: false, reason: "no_discord_id" };
+        }
+
+        const descriptionLines = [
+            `**주문 메뉴:** ${orderPayload.items}`,
+            `**상품 금액:** ${orderPayload.subTotal}`,
+            `**할인 금액:** ${orderPayload.discountTotal} (${orderPayload.usedBenefit})`,
+            `**배달비:** ${orderPayload.deliveryTotal}`,
+            `**최종 결제금액:** **${orderPayload.finalPrice}**`,
+            ``,
+            `담당 직원: ${orderPayload.staff}`
+        ];
+
+        try {
+            const res = await fetch("/.netlify/functions/send-dm", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    recipientId: targetId,
+                    embed: {
+                        title: "🧾 THE GRANDE 주문 영수증",
+                        description: descriptionLines.join("\n"),
+                        color: 0x5865f2,
+                        timestamp: new Date().toISOString()
+                    }
+                })
+            });
+            return await res.json();
+        } catch (err) {
+            console.error("DM 발송 오류:", err);
+            return { ok: false, reason: "network_error" };
+        }
+    }
+
+    // ==========================================
     // 📊 메뉴 로드 & 주문 완료
     // ==========================================
     async function loadMenuFromSheet() {
@@ -996,7 +1036,16 @@
                 body: JSON.stringify(orderPayload)
             });
 
-            let msg = `주문이 완료되었습니다!\n• 담당자: ${staffName}\n• 적용 혜택: ${orderPayload.usedBenefit}`;
+            // 고객 디스코드 ID가 있으면 영수증 DM 발송
+            let dmStatusText = "";
+            if (orderPayload.discordId) {
+                const dmRes = await sendReceiptDM(orderPayload);
+                dmStatusText = dmRes.ok
+                    ? "\n• 고객 디스코드 DM 영수증: 발송 완료"
+                    : `\n• 고객 디스코드 DM 영수증: 발송 실패 (${dmRes.reason || dmRes.discordStatus || "DM 차단"})`;
+            }
+
+            let msg = `주문이 완료되었습니다!\n• 담당자: ${staffName}\n• 적용 혜택: ${orderPayload.usedBenefit}${dmStatusText}`;
             if (selectedCoupon) msg += `\n• 사용한 쿠폰 [${selectedCoupon.name}]은 시트에서 사용 처리되었습니다.`;
             
             alert(msg);
