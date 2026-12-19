@@ -441,7 +441,32 @@
             cursor: pointer; font-weight: 800; color: var(--text-dark);
         }
         .qty-btn:hover { background-color: var(--primary-purple); color: white; }
-        .qty-num { font-size: 14px; font-weight: 800; color: var(--text-dark); min-width: 16px; text-align: center; }
+        .qty-num {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--text-dark);
+    width: 38px;
+    text-align: center;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    outline: none;
+}
+
+.qty-num:focus {
+    background: var(--input-bg);
+    border-color: var(--primary-purple);
+}
+
+.qty-num::-webkit-outer-spin-button,
+.qty-num::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.qty-num[type="number"] {
+    -moz-appearance: textfield;
+}
 
         .option-group { margin-top: 16px; border-top: 1px dashed var(--border-color); padding-top: 16px; }
         .option-label { font-weight: 900; font-size: 12px; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; color: var(--text-gray); }
@@ -1109,6 +1134,52 @@
         renderCart();
     }
 
+    function setCartQty(encodedName, rawValue) {
+        const name = decodeURIComponent(encodedName);
+        const item = cart.find(i => i.name === name);
+        if (!item) return;
+
+        const cleaned = String(rawValue ?? "").replace(/[^0-9]/g, "");
+        if (cleaned === "") return;
+
+        const nextQty = parseInt(cleaned, 10);
+        if (nextQty <= 0) {
+            cart = cart.filter(i => i.name !== name);
+            renderCart();
+            return;
+        }
+
+        item.qty = nextQty;
+        updateCartItemSubtotal(name, item.qty);
+        calculateTotal();
+    }
+
+    function finalizeCartQty(encodedName, inputEl) {
+        const name = decodeURIComponent(encodedName);
+        const item = cart.find(i => i.name === name);
+        if (!item) return;
+
+        const cleaned = String(inputEl.value ?? "").replace(/[^0-9]/g, "");
+        const nextQty = parseInt(cleaned, 10);
+
+        if (!nextQty || nextQty < 1) {
+            item.qty = 1;
+        } else {
+            item.qty = nextQty;
+        }
+
+        renderCart();
+    }
+
+    function updateCartItemSubtotal(name, qty) {
+        const item = cart.find(i => i.name === name);
+        if (!item) return;
+        const priceEl = document.querySelector(`[data-item-price="${encodeURIComponent(name)}"]`);
+        if (priceEl) {
+            priceEl.innerText = `(${(item.price * qty).toLocaleString()}원)`;
+        }
+    }
+    
     function toggleFee(type, amount) {
         const btn = document.getElementById(`btn-${type}`);
         if(fees[type] > 0) { fees[type] = 0; btn.classList.remove('active'); }
@@ -1118,19 +1189,31 @@
 
     function renderCart() {
         const list = document.getElementById('cart-list');
-        list.innerHTML = cart.length === 0 ? `<p style="text-align:center; color: var(--text-gray); padding-top: 20px;">선택된 메뉴가 없습니다.</p>` : '';
+        list.innerHTML = cart.length === 0
+            ? `<p style="text-align:center; color: var(--text-gray); padding-top: 20px;">선택된 메뉴가 없습니다.</p>`
+            : '';
+
         cart.forEach(item => {
+            const encodedName = encodeURIComponent(item.name);
             const div = document.createElement('div');
             div.className = 'cart-item';
             div.innerHTML = `
                 <div class="cart-item-info">
                     <span class="cart-item-name">${item.name}</span>
-                    <span class="cart-item-price">(${(item.price * item.qty).toLocaleString()}원)</span>
+                    <span class="cart-item-price" data-item-price="${encodedName}">(${(item.price * item.qty).toLocaleString()}원)</span>
                 </div>
                 <div class="qty-controls">
-                    <button class="qty-btn" onclick="updateQty('${item.name}', -1)">-</button>
-                    <span class="qty-num">${item.qty}</span>
-                    <button class="qty-btn" onclick="updateQty('${item.name}', 1)">+</button>
+                    <button class="qty-btn" onclick="updateQty('${item.name.replace(/'/g, "\\'")}', -1)">-</button>
+                    <input
+                        type="number"
+                        class="qty-num"
+                        min="1"
+                        value="${item.qty}"
+                        aria-label="${item.name} 수량"
+                        oninput="setCartQty('${encodedName}', this.value)"
+                        onblur="finalizeCartQty('${encodedName}', this)"
+                    >
+                    <button class="qty-btn" onclick="updateQty('${item.name.replace(/'/g, "\\'")}', 1)">+</button>
                 </div>
             `;
             list.appendChild(div);
